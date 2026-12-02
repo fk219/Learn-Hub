@@ -1,6 +1,7 @@
 import express from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
+import mongoose from 'mongoose'
 import authRoutes from './routes/auth.js'
 import coursesRoutes from './routes/courses.js'
 import adminRoutes from './routes/admin.js'
@@ -25,6 +26,11 @@ export function createApp() {
 
   app.get('/api/health', (req, res) => {
     res.json({ ok: true })
+  })
+
+  app.get('/api/ready', (req, res) => {
+    const connected = mongoose.connection.readyState === 1
+    res.status(connected ? 200 : 503).json({ ok: connected, db: connected })
   })
 
   app.use('/api/webhooks', webhookRoutes)

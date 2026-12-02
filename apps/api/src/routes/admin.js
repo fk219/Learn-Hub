@@ -4,6 +4,7 @@ import { requireAdmin, requireAuth } from '../middleware/auth.js'
 import { Course } from '../models/Course.js'
 import { Enrollment } from '../models/Enrollment.js'
 import { Order } from '../models/Order.js'
+import { Outbox } from '../models/Outbox.js'
 import { User } from '../models/User.js'
 import { toSlug } from '../services/slug.js'
 
@@ -51,6 +52,14 @@ router.get('/orders', wrap(async (req, res) => {
     .sort({ createdAt: -1 })
     .limit(500)
   res.json({ items })
+}))
+
+router.get('/outbox', wrap(async (req, res) => {
+  const items = await Outbox.find({})
+    .sort({ createdAt: -1 })
+    .limit(200)
+  const pending = await Outbox.countDocuments({ status: 'pending' })
+  res.json({ items, pending })
 }))
 
 router.get('/enrollments', wrap(async (req, res) => {

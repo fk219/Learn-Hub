@@ -56,6 +56,15 @@ Because progress is account-scoped, signing in on another browser restores the s
 
 The console does not invent instructors, ratings, learner counts, revenue charts, or testimonials. It reads records that exist in the database.
 
+### Payments and fulfilment (API only)
+
+- Create a Stripe checkout session for one or more published courses; the request accepts a buyer-scoped idempotency key so a double submit returns the same order and URL.
+- Verify the `stripe-signature` header against the raw request body; invalid signatures are rejected with a 400.
+- Mark an order paid on `checkout.session.completed` or `checkout.session.async_payment_succeeded`, and leave delayed methods pending until they settle.
+- Upsert enrollments idempotently, enqueue one receipt in the outbox, and retry delivery with exponential backoff.
+- Mark an order failed when a session expires or an asynchronous payment fails.
+- Inspect recent outbox messages and the pending count from the admin API.
+
 ## Screenshots
 
 | Home | Catalogue |
@@ -79,20 +88,24 @@ The console does not invent instructors, ratings, learner counts, revenue charts
 | API | Node.js, Express 4 | REST surface under `/api`, CORS, Helmet, central error handling |
 | Validation | Zod 4 | Request schemas for auth, admin course writes, enrollment, and progress |
 | Auth | `jsonwebtoken`, `bcryptjs` | Bearer access tokens, password hashing, admin role guard |
-| Data | MongoDB, Mongoose 8 | `User`, `Course`, `Enrollment`, and `Order` models |
-| Payments (optional) | Stripe SDK | Mock checkout and webhook path; not used by the learner demo flow |
-| Tests | Jest 29, Supertest, `mongodb-memory-server` | 20 API tests against an in-memory database |
+| Data | MongoDB, Mongoose 8 | `User`, `Course`, `Enrollment`, `Order`, and `Outbox` models |
+| Payments (optional) | Stripe SDK | Signed webhook verification, checkout sessions, order idempotency, and a receipt outbox |
+| Tests | Jest 29, Supertest, `mongodb-memory-server` | 27 API tests against an in-memory database |
+| Browser tests | Playwright | Demo learner enrolls, completes a lesson, and reloads the route |
 | Deployment | Render Blueprint, MongoDB Atlas | One API web service and two static app builds |
 
 ## Architecture
 
 The learner and admin apps are static React builds. Both call the same Express API with a bearer token; the admin app additionally requires the `admin` role. The API owns validation, authentication, enrollment, progress, course writes, and the optional Stripe webhook. MongoDB is the only persistent store.
 
+The payment path is separate from the learner demo. `POST /api/payments/checkout` creates a Stripe session and a pending `Order`. A signed `checkout.session.completed` webhook marks the order paid and upserts one `Enrollment` per course. Receipt delivery is written to an `Outbox` with a unique dedupe key, so a repeated webhook cannot enqueue a second receipt. `GET /api/admin/outbox` exposes the queue. See [docs/payments.md](docs/payments.md) for the state machine and tests.
+
 ```
 Learner app ──┐
               ├── HTTPS + JWT ──> Express API ──> MongoDB
-Admin ledger ─┘                       │
-                                      └── optional Stripe checkout/webhook
+Admin ledger ─┘                       │              ├── users, courses
+                                      │              ├── enrollments
+                                      └── Stripe      └── orders, outbox
 ```
 
 Repository layout:
@@ -103,16 +116,18 @@ apps/
     src/
       config/       env, database, Stripe
       middleware/   JWT auth, admin guard
-      models/       User, Course, Enrollment, Order
+      models/       User, Course, Enrollment, Order, Outbox
       routes/       auth, courses, me, payments, admin, webhooks
-      services/     admin bootstrap, JWT, password, course seed, slug, Stripe webhook
-    tests/          6 Jest suites
+      services/     admin bootstrap, JWT, password, course seed, slug, Stripe webhook, outbox
+      scripts/      disposable E2E API server
+    tests/          6 Jest suites, 27 tests
   web/
     src/
       components/   header, footer, course card, auth frame
       contexts/     auth provider
       lib/          API client, course progress helpers
       pages/        home, catalogue, course, my learning, auth, about, contact
+      e2e/          Playwright learner flows
   admin/
     src/
       components/   ledger layout
@@ -155,9 +170,10 @@ cp apps/admin/.env.example apps/admin/.env
 | `DEMO_EMAIL` | No | Email for the seeded demo learner. The demo learner is skipped if this or the password is unset. |
 | `DEMO_PASSWORD` | No | Password for the seeded demo learner. |
 | `CORS_ORIGINS` | No | Comma-separated allowed browser origins. Defaults to the local apps and the production domains. |
-| `STRIPE_MOCK` | No | `1` parses webhook events without a Stripe signature. Keep it at `1` for the demo. |
-| `STRIPE_SECRET_KEY` | No | Only needed for a real Stripe checkout session. |
+| `STRIPE_MOCK` | No | `1` parses webhook events without a Stripe signature. Keep it at `1` for the demo; set it to `0` only with real test keys. |
+| `STRIPE_SECRET_KEY` | No | Only needed for a real Stripe checkout session and signature verification. |
 | `STRIPE_WEBHOOK_SECRET` | No | Only needed when `STRIPE_MOCK` is not `1`. |
+| `WEB_APP_URL` | No | Base URL used in Stripe success/cancel redirects. Defaults to `http://localhost:5173`. |
 | `PORT` | No | API port; defaults to `4000`. |
 | `VITE_API_URL` | Yes for both frontends | API base URL. Vite bakes it into the build. |
 | `VITE_WEB_URL` | Admin app | Learner app URL used by the admin link. |
@@ -195,7 +211,8 @@ All routes are prefixed with `/api`. Admin routes require a bearer token for a u
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/health` | Returns `{ ok: true }`. |
+| `GET` | `/api/health` | Liveness check. Returns `{ ok: true }` when the process is up. |
+| `GET` | `/api/ready` | Readiness check. Returns 200 only when MongoDB is connected. |
 | `POST` | `/api/auth/register` | Create a learner account and return an access token. |
 | `POST` | `/api/auth/login` | Sign in and return an access token. |
 | `GET` | `/api/auth/me` | Return the current user from the bearer token. |
@@ -204,8 +221,8 @@ All routes are prefixed with `/api`. Admin routes require a bearer token for a u
 | `GET` | `/api/me/enrollments` | List the current learner's active enrollments with course data. |
 | `POST` | `/api/me/enrollments` | Enroll the current learner in a published course. |
 | `PUT` | `/api/me/enrollments/:courseId/progress` | Mark a lesson complete or open, and save the last lesson. |
-| `POST` | `/api/payments/checkout` | Create a mock Stripe checkout session and a pending order. |
-| `POST` | `/api/webhooks/stripe` | Fulfill a completed checkout event; signature is checked unless `STRIPE_MOCK=1`. |
+| `POST` | `/api/payments/checkout` | Create a Stripe checkout session and a pending order. Optional `idempotencyKey`; replays return the stored URL. |
+| `POST` | `/api/webhooks/stripe` | Fulfil a completed checkout event, defer delayed payments, and fail expired sessions. Signature is checked unless `STRIPE_MOCK=1`. |
 | `GET` | `/api/admin/stats` | Course, learner, enrollment, order, and paid-order totals. |
 | `GET` | `/api/admin/courses` | List every course, including drafts. |
 | `POST` | `/api/admin/courses` | Create a course and derive its slug. |
@@ -214,22 +231,34 @@ All routes are prefixed with `/api`. Admin routes require a bearer token for a u
 | `GET` | `/api/admin/users` | List up to 500 learner and admin accounts without password hashes. |
 | `GET` | `/api/admin/enrollments` | List up to 500 active enrollments with learner and course references. |
 | `GET` | `/api/admin/orders` | List up to 500 orders with learner and course references. |
+| `GET` | `/api/admin/outbox` | List up to 200 outbox messages and the pending count. |
 
 ## Tests
 
 ```bash
-npm test
+npm test                              # 27 API tests
+npm run test:e2e --workspace apps/web # 2 Playwright flows
 ```
 
-The root script runs the API suite: 20 Jest tests in six suites, using Supertest and `mongodb-memory-server`. The tests cover health, auth, published-course reads, admin course creation and access control, direct enrollment, lesson progress, and the mock Stripe checkout and webhook flow.
+The API suite runs 27 Jest tests in six suites with Supertest and `mongodb-memory-server`. It covers health and readiness, auth, published-course reads, admin course creation and access control, direct enrollment, lesson progress, checkout idempotency, mixed-currency rejection, signed and invalid Stripe webhooks, delayed payments, expired sessions, repeated fulfilment, and outbox retry/backoff.
 
-The CI workflow runs the same tests and then builds the API, learner app, and admin app.
+The Playwright suite starts a disposable API and database, signs in as the demo learner, enrolls in a course, marks a lesson complete, reloads the course, and confirms the route position survived. A second flow signs in with the form and checks the seeded progress.
+
+## Evidence
+
+| Claim | Where it is proven |
+|---|---|
+| A signed Stripe webhook is accepted and a forged one is rejected | `payments.test.js`, using Stripe's own `generateTestHeaderString` |
+| Repeated webhook deliveries do not duplicate enrollments or receipts | Idempotent fulfilment test plus unique `(userId, courseId)` and outbox dedupe indexes |
+| A double checkout submit returns one order and one URL | Checkout idempotency test |
+| Receipt delivery retries with backoff | Outbox test with a failing transport, then a successful one |
+| Learner progress survives a reload | `apps/web/e2e/learning.spec.js` |
 
 ## Deployment
 
 `render.yaml` defines three Render resources:
 
-- `learnhub-api` is the Express service. Its health check is `/api/health`.
+- `learnhub-api` is the Express service. Its health check is `/api/health`; `/api/ready` checks MongoDB.
 - `learnhub-web` is a static site built from `apps/web`.
 - `learnhub-admin` is a static site built from `apps/admin`.
 
@@ -239,8 +268,12 @@ Create a MongoDB Atlas database, allow the Render service to connect, and start 
 
 ## Limits and notes
 
-- Enrollment in the learner UI is a demo action. No payment is taken, and the seeded order view is intentionally empty.
-- The optional Stripe checkout and webhook code exists in the API, but the learner app enrolls directly.
+- Enrollment in the learner UI is a demo action. No payment is taken; the checkout API exists alongside it, not inside the course page.
+- The Stripe path is optional. The demo runs with `STRIPE_MOCK=1`, which skips signature verification. Set `STRIPE_MOCK=0` and supply real test keys before claiming signed webhooks in production.
+- The outbox transport writes structured lines to stdout. There is no email provider, SMTP credential, or delivery dashboard; the admin API exposes the queue.
+- The outbox worker is an in-process interval. Running several API instances can scan the same message concurrently; the dedupe key prevents duplicate records, but a production worker needs an atomic claim (`findOneAndUpdate` with a lease) or a single worker.
+- Webhook event ids are not stored. Fulfilment is made idempotent by order status, enrollment upserts, and the outbox dedupe key, so a repeated event is safe rather than ignored by event id.
+- Refunds are modelled on the order status but there is no refund webhook handler or Stripe refund call.
 - All course copy and demo accounts are seeded. The catalogue is not a live school.
 - The admin console reads real records from MongoDB. It does not generate synthetic analytics.
 - With no `MONGODB_URI` in development, the API uses an in-memory MongoDB instance. Data disappears when that process stops.
