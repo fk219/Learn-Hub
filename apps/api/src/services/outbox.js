@@ -12,6 +12,47 @@ const logTransport = {
   },
 }
 
+const resendTransport = {
+  async send(message) {
+    const to = message.payload?.userEmail
+    const apiKey = process.env.RESEND_API_KEY
+
+    if (!apiKey || !to) {
+      await logTransport.send(message)
+      return
+    }
+
+    const amount = ((message.payload?.amountTotalCents || 0) / 100).toFixed(2)
+    const subject =
+      message.type === 'order.receipt'
+        ? 'Your LearnHub receipt'
+        : `LearnHub ${message.type}`
+
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: process.env.EMAIL_FROM || 'no-reply@furqankhan.dev',
+        to: [to],
+        subject,
+        text: `Hi ${message.payload?.userName || 'there'},\n\nYour LearnHub payment of ${amount} ${message.payload?.currency || 'usd'} is confirmed.\nOrder: ${message.payload?.orderId}\n\nYou can continue from My learning.`,
+        ...(process.env.EMAIL_REPLY_TO ? { reply_to: process.env.EMAIL_REPLY_TO } : {}),
+      }),
+    })
+
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '')
+      throw new Error(`Resend email failed (${response.status}): ${detail.slice(0, 200)}`)
+    }
+  },
+}
+
+const defaultTransport =
+  process.env.EMAIL_TRANSPORT === 'resend' ? resendTransport : logTransport
+
 export async function enqueueOutbox({ type, dedupeKey, payload }) {
   await Outbox.updateOne(
     { dedupeKey },
@@ -32,7 +73,7 @@ export async function enqueueOutbox({ type, dedupeKey, payload }) {
 export async function dispatchOutbox({
   limit = 20,
   now = new Date(),
-  transport = logTransport,
+  transport = defaultTransport,
 } = {}) {
   const messages = await Outbox.find({
     status: 'pending',

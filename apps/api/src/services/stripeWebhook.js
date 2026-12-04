@@ -1,5 +1,6 @@
 import { Enrollment } from '../models/Enrollment.js'
 import { Order } from '../models/Order.js'
+import { User } from '../models/User.js'
 import { enqueueOutbox } from './outbox.js'
 
 async function ensureEnrollments(order) {
@@ -19,12 +20,15 @@ async function ensureEnrollments(order) {
 }
 
 async function ensureReceipt(order) {
+  const user = await User.findById(order.userId).lean()
   await enqueueOutbox({
     type: 'order.receipt',
     dedupeKey: `receipt:${order._id}`,
     payload: {
       orderId: String(order._id),
       userId: String(order.userId),
+      userEmail: user?.email || '',
+      userName: user?.name || '',
       amountTotalCents: order.amountTotalCents,
       currency: order.currency,
       courseIds: order.items.map((item) => String(item.courseId)),
