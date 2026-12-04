@@ -14,7 +14,7 @@ test('demo learner enrolls in a course and completes the next lesson', async ({ 
   await page.getByRole('link', { name: 'Accessible Front-End', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Accessible Front-End' })).toBeVisible()
 
-  await page.getByRole('button', { name: /enroll in this course/i }).click()
+  await page.getByRole('button', { name: /preview enrollment/i }).click()
   await expect(page.getByRole('button', { name: /continue the route/i })).toBeVisible()
 
   await page.getByRole('button', { name: /mark this lesson complete/i }).click()
@@ -44,4 +44,25 @@ test('a learner can sign in with the form and see the seeded route position', as
   await expect(page).toHaveURL(/\/my-courses$/)
   await expect(page.getByText('Product Design Foundations').first()).toBeVisible()
   await expect(page.getByRole('link', { name: /continue/i }).first()).toBeVisible()
+})
+
+test('a learner buys a paid course through the mock checkout', async ({ page }) => {
+  const pageErrors = []
+  page.on('pageerror', (error) => pageErrors.push(error.message))
+
+  await page.goto('/signin')
+  await page.getByRole('button', { name: /enter as demo learner/i }).click()
+  await expect(page).toHaveURL(/\/my-courses$/)
+
+  await page.goto('/courses')
+  await page.getByRole('link', { name: 'Brand Systems in Practice', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Brand Systems in Practice' })).toBeVisible()
+
+  await page.getByRole('button', { name: /buy this course/i }).click()
+  await expect(page).toHaveURL(/\/mock-checkout\//)
+  await page.getByRole('button', { name: /complete test payment/i }).click()
+
+  await expect(page).toHaveURL(/\/my-courses\?success=1/)
+  await expect(page.getByText('Brand Systems in Practice').first()).toBeVisible()
+  expect(pageErrors).toEqual([])
 })

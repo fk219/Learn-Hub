@@ -1,21 +1,22 @@
 # Checkout, webhooks, and the receipt outbox
 
-The learner app enrolls directly, because this portfolio project does not take money
-from visitors. The payment path is still a real implementation of the part that is
-usually wrong in a course marketplace: a Stripe session, a signed webhook, one
-enrollment per course, and a receipt that survives a failed email provider.
+The learner app keeps a direct preview enrollment for visitors, and a real checkout
+page for paid courses. The payment path is a real implementation of the part that is
+usually wrong in a course marketplace: a Stripe session, a signed webhook, an
+event-id ledger, one enrollment per course, a receipt that survives a failed email
+provider, and a refund that revokes access.
 
 ## Order states
 
 ```
-checkout ──> pending ── webhook paid ──> paid
+checkout ──> pending ── webhook paid ──> paid ── admin refund ──> refunded
                 │
-                ├── session expired / async payment failed ──> failed
-                └── refund webhook (not implemented) ────────> refunded
+                └── session expired / async payment failed ──> failed
 ```
 
-`Order` stores the Stripe session id, the checkout URL, the buyer, the purchased
-courses with their price snapshot, the amount and currency, and `paidAt`.
+`Order` stores the Stripe session id, the payment-intent id used for refunds, the
+checkout URL, the buyer, the purchased courses with their price snapshot, the amount
+and currency, `paidAt`, and `refundedAt`.
 
 ## Creating a checkout
 
@@ -70,6 +71,15 @@ Events handled:
 In `STRIPE_MOCK=1` mode the raw body is parsed as JSON and no signature is checked.
 That mode exists for the demo and tests; it is not a production configuration.
 
+### Event ledger
+
+Every event with an `id` is claimed in `WebhookEvent` before fulfilment. A duplicate
+delivery returns `{ received: true, duplicate: true }` and does not rerun the body.
+A processing row older than 60 seconds can be reclaimed, so a crash mid-fulfilment is
+repaired by Stripe's retry instead of being stuck forever. A failed handler writes
+`status: failed` and returns 500, which tells Stripe to retry. Events without an id
+still run, but cannot be deduplicated by the ledger.
+
 ## Fulfilment
 
 `handleCheckoutCompleted(session)` is safe to run more than once:
@@ -91,20 +101,43 @@ receipt, the next delivery repairs the missing work.
 ## Outbox
 
 `Outbox` stores `type`, `dedupeKey`, `payload`, `status`, `attempts`, `lastError`,
-`nextAttemptAt`, and `sentAt`. The unique `dedupeKey` makes enqueueing idempotent.
+`nextAttemptAt`, `lockedAt`, `lockedBy`, and `sentAt`. The unique `dedupeKey` makes
+enqueueing idempotent.
 
-`dispatchOutbox()` selects pending messages whose `nextAttemptAt` is due, sends each
-one, and on failure increments `attempts` and schedules an exponential backoff
-(30 seconds, 1 minute, 2 minutes, 4 minutes, then 8 minutes, capped at 15 minutes).
-After five failed attempts the message moves to `failed`. A successful send marks it
-`sent` with `sentAt`.
+`dispatchOutbox()` claims one due message at a time with a conditional
+`findOneAndUpdate`: it must be `pending`, due, and either unlocked or leased by a
+worker whose 60-second lock has expired. That makes concurrent API instances safe:
+each message is sent by one worker, and a crashed worker's message is retried after
+the lease expires. On success the message becomes `sent`; on failure `attempts`
+increments and the message gets an exponential backoff (30 seconds, 1 minute, 2
+minutes, 4 minutes, then 8 minutes, capped at 15 minutes). After five failed attempts
+it moves to `failed`.
+
+Delivery is at-least-once, not exactly-once: a crash between the provider accepting
+an email and the `sent` write can send the same receipt twice. The dedupe key
+prevents duplicate queue rows, not duplicate provider calls.
 
 The default demo transport writes to stdout. With `EMAIL_TRANSPORT=resend` and
-`RESEND_API_KEY`, receipts are sent through Resend from `no-reply@furqankhan.dev`.
-The admin API exposes `GET /api/admin/outbox`.
-with the latest 200 messages and the pending count. The worker starts with the API
-on a 15-second interval and calls `unref()` so tests and short-lived scripts can
-exit.
+`RESEND_API_KEY`, receipts and refund notices are sent through Resend from
+`no-reply@furqankhan.dev`. The admin API exposes `GET /api/admin/outbox` with the
+latest 200 messages and the pending count. The worker starts with the API on a
+15-second interval and calls `unref()` so tests and short-lived scripts can exit.
+
+## Refunds
+
+`POST /api/admin/orders/:id/refund` is admin-only:
+
+1. A paid order is refunded through Stripe with
+   `idempotencyKey: refund:<orderId>`. `STRIPE_MOCK=1` skips the Stripe call.
+2. The order moves from `paid` to `refunded` with a conditional update; a second
+   request returns the same order with `idempotentReplay: true`.
+3. For each course in the order, the enrollment is revoked unless another paid order
+   for the same learner still covers that course.
+4. One `order.refunded` message is queued with `dedupeKey: refund:<orderId>`.
+
+A real-mode refund requires the order to have a Stripe payment-intent id, which is
+recorded from `checkout.session.completed`. An order paid before that field existed,
+or a manually inserted paid order, returns 409 rather than pretending to refund it.
 
 ## Indexes
 
@@ -115,8 +148,9 @@ exit.
 | `orders` | `(userId, createdAt)` | Learner order history. |
 | `orders` | `(status, createdAt)` | Admin paid-order and revenue queries. |
 | `enrollments` | unique `(userId, courseId)` | One enrollment per learner per course. |
-| `outbox` | unique `dedupeKey` | One receipt per order. |
+| `outbox` | unique `dedupeKey` | One receipt and one refund notice per order. |
 | `outbox` | `(status, nextAttemptAt)` | Due-message scan for the worker. |
+| `webhook_events` | unique `(provider, eventId)` | One row per delivered Stripe event. |
 
 ## What the tests prove
 
@@ -127,27 +161,31 @@ exit.
 - Mixed currencies are rejected.
 - A correct Stripe signature is accepted; a forged one returns 400.
 - Repeated fulfilment leaves one enrollment and one receipt.
-- Mock webhook deliveries are safe to repeat.
+- A duplicate event id is ignored by the ledger on the second delivery.
 - An `unpaid` completed session stays pending.
 - Expired sessions mark the order failed.
 - The outbox retries after a transport failure and sends on the next attempt.
+- A live lease blocks a second worker; an expired lease is reclaimed.
+- An admin refund revokes access, queues one notice, and is idempotent.
+- A second paid order for the same course keeps access after one refund.
+- A pending order cannot be refunded, and a learner cannot call the admin route.
 
 `apps/web/e2e/learning.spec.js` covers the learner flow: demo sign-in, course
-enrollment, lesson completion, reload, and the persisted route position.
+enrollment, lesson completion, reload, and the persisted route position. A second
+flow buys a paid course through the mock checkout, settles the event, and confirms
+the course appears in My learning.
 
 ## Honest limits
 
-- **No live checkout UI.** The learner app enrolls directly; the checkout route is
-  exercised by API tests and can be called by a client, but there is no cart page.
+- **The checkout page is a demo.** With `STRIPE_MOCK=1` the browser lands on
+  `/mock-checkout/:sessionId`, which posts a mock event. Real mode redirects to
+  Stripe's hosted page; no card data touches this app.
 - **Email is opt-in.** The default outbox transport logs. Set
   `EMAIL_TRANSPORT=resend` and `RESEND_API_KEY` to send through Resend. The demo
   can run without an email provider.
-- **No distributed worker lock.** Two API instances can scan the same due message.
-  The dedupe key prevents duplicate records, not duplicate sends. Production needs
-  an atomic claim with a lease.
-- **No event-id ledger.** Stripe may deliver the same event id; fulfilment is
-  idempotent by state rather than by event id.
-- **No refunds.** The `refunded` status exists, but there is no refund handler or
-  Stripe refund call.
+- **Delivery is at-least-once.** A crash after the provider accepts an email but
+  before the `sent` write can duplicate that email.
+- **Refunds are admin-initiated.** There is no `charge.refunded` webhook handler for
+  refunds started in the Stripe dashboard; those would need the same fulfilment path.
 - **No tax, coupons, invoices, or payment-method management.** The session is a
   single line per course at the seeded price.

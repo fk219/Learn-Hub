@@ -40,18 +40,35 @@ export async function handleCheckoutCompleted(session) {
   const order = await Order.findOne({ stripeCheckoutSessionId: session.id })
   if (!order) return { handled: false, reason: 'order-not-found' }
 
+  const paymentIntentId =
+    typeof session.payment_intent === 'string'
+      ? session.payment_intent
+      : session.payment_intent?.id || ''
+
   const wasPaid = order.status === 'paid'
   let current = order
 
   if (!wasPaid) {
     current = await Order.findOneAndUpdate(
       { _id: order._id, status: { $ne: 'paid' } },
-      { $set: { status: 'paid', paidAt: new Date() } },
+      {
+        $set: {
+          status: 'paid',
+          paidAt: new Date(),
+          ...(paymentIntentId ? { stripePaymentIntentId: paymentIntentId } : {}),
+        },
+      },
       { new: true }
     )
     if (!current) {
       current = await Order.findById(order._id)
     }
+  } else if (paymentIntentId && !current.stripePaymentIntentId) {
+    current = await Order.findByIdAndUpdate(
+      current._id,
+      { $set: { stripePaymentIntentId: paymentIntentId } },
+      { new: true }
+    )
   }
 
   // Re-running the fulfilment body repairs a delivery that crashed after the

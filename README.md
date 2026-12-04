@@ -60,10 +60,13 @@ The console does not invent instructors, ratings, learner counts, revenue charts
 
 ### Payments and fulfilment (API only)
 
-- Create a Stripe checkout session for one or more published courses; the request accepts a buyer-scoped idempotency key so a double submit returns the same order and URL.
+- Create a Stripe checkout session for one or more published courses; the request accepts a buyer-scoped idempotency key so a double submit returns the same order and URL. Paid courses expose this from the course page; free courses keep direct enrollment.
 - Verify the `stripe-signature` header against the raw request body; invalid signatures are rejected with a 400.
+- Claim each Stripe event id in `WebhookEvent` before fulfilment, so a redelivered event is acknowledged without rerunning the body.
 - Mark an order paid on `checkout.session.completed` or `checkout.session.async_payment_succeeded`, and leave delayed methods pending until they settle.
 - Upsert enrollments idempotently, enqueue one receipt in the outbox, and retry delivery with exponential backoff.
+- Refund a paid order from the admin ledger: call Stripe with an idempotency key, revoke access unless another paid order still covers the course, and queue one buyer notice.
+- Claim outbox messages with a Mongo lease, so concurrent API instances do not send the same message and a crashed worker's message is retried after the lease expires.
 - Mark an order failed when a session expires or an asynchronous payment fails.
 - Inspect recent outbox messages and the pending count from the admin API.
 
@@ -90,9 +93,9 @@ The console does not invent instructors, ratings, learner counts, revenue charts
 | API | Node.js, Express 4 | REST surface under `/api`, CORS, Helmet, central error handling |
 | Validation | Zod 4 | Request schemas for auth, admin course writes, enrollment, and progress |
 | Auth | `jsonwebtoken`, `bcryptjs` | Bearer access tokens, password hashing, admin role guard |
-| Data | MongoDB, Mongoose 8 | `User`, `Course`, `Enrollment`, `Order`, and `Outbox` models |
-| Payments (optional) | Stripe SDK | Signed webhook verification, checkout sessions, order idempotency, and a receipt outbox |
-| Tests | Jest 29, Supertest, `mongodb-memory-server` | 27 API tests against an in-memory database |
+| Data | MongoDB, Mongoose 8 | `User`, `Course`, `Enrollment`, `Order`, `Outbox`, and `WebhookEvent` models |
+| Payments (optional) | Stripe SDK | Signed webhook verification, event-id ledger, checkout sessions, order idempotency, refunds, and a leased receipt outbox |
+| Tests | Jest 29, Supertest, `mongodb-memory-server` | 32 API tests against an in-memory database |
 | Browser tests | Playwright | Demo learner enrolls, completes a lesson, and reloads the route |
 | Deployment | Render Blueprint, MongoDB Atlas | One API web service and two static app builds |
 
@@ -100,7 +103,7 @@ The console does not invent instructors, ratings, learner counts, revenue charts
 
 The learner and admin apps are static React builds. Both call the same Express API with a bearer token; the admin app additionally requires the `admin` role. The API owns validation, authentication, enrollment, progress, course writes, and the optional Stripe webhook. MongoDB is the only persistent store.
 
-The payment path is separate from the learner demo. `POST /api/payments/checkout` creates a Stripe session and a pending `Order`. A signed `checkout.session.completed` webhook marks the order paid and upserts one `Enrollment` per course. Receipt delivery is written to an `Outbox` with a unique dedupe key, so a repeated webhook cannot enqueue a second receipt. `GET /api/admin/outbox` exposes the queue. See [docs/payments.md](docs/payments.md) for the state machine and tests.
+The payment path sits beside the learner demo. A paid course shows **Buy this course** on the course page, which calls `POST /api/payments/checkout` and redirects to Stripe (or the local mock checkout when `STRIPE_MOCK=1`). A signed `checkout.session.completed` webhook claims the event id, marks the order paid, and upserts one `Enrollment` per course. Receipt delivery is written to an `Outbox` with a unique dedupe key and an atomic Mongo lease, so a repeated webhook cannot enqueue a second receipt and two API instances cannot send the same message. `GET /api/admin/outbox` exposes the queue, and `POST /api/admin/orders/:id/refund` reverses a paid order. See [docs/payments.md](docs/payments.md) for the state machine and tests.
 
 ```
 Learner app ──┐
@@ -118,11 +121,11 @@ apps/
     src/
       config/       env, database, Stripe
       middleware/   JWT auth, admin guard
-      models/       User, Course, Enrollment, Order, Outbox
+      models/       User, Course, Enrollment, Order, Outbox, WebhookEvent
       routes/       auth, courses, me, payments, admin, webhooks
-      services/     admin bootstrap, JWT, password, course seed, slug, Stripe webhook, outbox
+      services/     admin bootstrap, JWT, password, course seed, slug, Stripe webhook, webhook ledger, refunds, outbox
       scripts/      disposable E2E API server
-    tests/          6 Jest suites, 27 tests
+    tests/          6 Jest suites, 32 tests
   web/
     src/
       components/   header, footer, course card, auth frame
@@ -237,27 +240,30 @@ All routes are prefixed with `/api`. Admin routes require a bearer token for a u
 | `GET` | `/api/admin/users` | List up to 500 learner and admin accounts without password hashes. |
 | `GET` | `/api/admin/enrollments` | List up to 500 active enrollments with learner and course references. |
 | `GET` | `/api/admin/orders` | List up to 500 orders with learner and course references. |
+| `POST` | `/api/admin/orders/:id/refund` | Refund a paid order, revoke access where it is no longer covered, and queue a buyer notice. |
 | `GET` | `/api/admin/outbox` | List up to 200 outbox messages and the pending count. |
 
 ## Tests
 
 ```bash
-npm test                              # 27 API tests
-npm run test:e2e --workspace apps/web # 2 Playwright flows
+npm test                              # 32 API tests
+npm run test:e2e --workspace apps/web # 3 Playwright flows
 ```
 
-The API suite runs 27 Jest tests in six suites with Supertest and `mongodb-memory-server`. It covers health and readiness, auth, published-course reads, admin course creation and access control, direct enrollment, lesson progress, checkout idempotency, mixed-currency rejection, signed and invalid Stripe webhooks, delayed payments, expired sessions, repeated fulfilment, and outbox retry/backoff.
+The API suite runs 32 Jest tests in six suites with Supertest and `mongodb-memory-server`. It covers health and readiness, auth, published-course reads, admin course creation and access control, direct enrollment, lesson progress, checkout idempotency, mixed-currency rejection, signed and invalid Stripe webhooks, duplicate event ids, delayed payments, expired sessions, repeated fulfilment, outbox retry/backoff, outbox lease recovery, and admin refunds with access revocation.
 
-The Playwright suite starts a disposable API and database, signs in as the demo learner, enrolls in a course, marks a lesson complete, reloads the course, and confirms the route position survived. A second flow signs in with the form and checks the seeded progress.
+The Playwright suite starts a disposable API and database, signs in as the demo learner, enrolls in a course, marks a lesson complete, reloads the course, and confirms the route position survived. A second flow signs in with the form and checks the seeded progress. A third flow buys a paid course through the mock checkout, settles the event, and finds the course in My learning.
 
 ## Evidence
 
 | Claim | Where it is proven |
 |---|---|
 | A signed Stripe webhook is accepted and a forged one is rejected | `payments.test.js`, using Stripe's own `generateTestHeaderString` |
-| Repeated webhook deliveries do not duplicate enrollments or receipts | Idempotent fulfilment test plus unique `(userId, courseId)` and outbox dedupe indexes |
+| Repeated webhook deliveries do not duplicate enrollments or receipts | Event-id ledger test plus unique `(provider, eventId)`, `(userId, courseId)`, and outbox dedupe indexes |
 | A double checkout submit returns one order and one URL | Checkout idempotency test |
 | Receipt delivery retries with backoff | Outbox test with a failing transport, then a successful one |
+| Two workers cannot send the same outbox message | Lease test: a live lock blocks the claim, a stale lock is reclaimed |
+| A refund revokes access and is idempotent | Admin refund test, including the second-paid-order case |
 | Learner progress survives a reload | `apps/web/e2e/learning.spec.js` |
 
 ## Deployment
@@ -274,12 +280,11 @@ Create a MongoDB Atlas database, allow the Render service to connect, and start 
 
 ## Limits and notes
 
-- Enrollment in the learner UI is a demo action. No payment is taken; the checkout API exists alongside it, not inside the course page.
-- The Stripe path is optional. The demo runs with `STRIPE_MOCK=1`, which skips signature verification. Set `STRIPE_MOCK=0` and supply real test keys before claiming signed webhooks in production.
+- Paid courses show a checkout button. The demo runs with `STRIPE_MOCK=1`, which routes to `/mock-checkout/:sessionId` and skips signature verification. Set `STRIPE_MOCK=0` and supply real keys before claiming signed webhooks in production. The preview-enrollment link remains for visitors who do not want to go through checkout.
 - The outbox transport logs to stdout in the demo and sends through Resend when `EMAIL_TRANSPORT=resend` and `RESEND_API_KEY` are configured. The admin API exposes the queue.
-- The outbox worker is an in-process interval. Running several API instances can scan the same message concurrently; the dedupe key prevents duplicate records, but a production worker needs an atomic claim (`findOneAndUpdate` with a lease) or a single worker.
-- Webhook event ids are not stored. Fulfilment is made idempotent by order status, enrollment upserts, and the outbox dedupe key, so a repeated event is safe rather than ignored by event id.
-- Refunds are modelled on the order status but there is no refund webhook handler or Stripe refund call.
+- The outbox uses an atomic Mongo lease (`lockedAt`/`lockedBy`, 60-second expiry), so concurrent API instances do not send the same message. Delivery is at-least-once: a crash after the provider accepts an email can duplicate that email.
+- Webhook event ids are stored in `WebhookEvent`. A duplicate event is acknowledged without rerunning fulfilment; a stale processing row is reclaimed after 60 seconds.
+- Refunds are admin-initiated and call Stripe with an idempotency key in real mode. A `charge.refunded` webhook started from the Stripe dashboard is not handled.
 - All course copy and demo accounts are seeded. The catalogue is not a live school.
 - The admin console reads real records from MongoDB. It does not generate synthetic analytics.
 - With no `MONGODB_URI` in development, the API uses an in-memory MongoDB instance. Data disappears when that process stops.

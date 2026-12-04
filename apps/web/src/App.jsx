@@ -10,6 +10,7 @@ import Contact from './pages/Contact'
 import SignIn from './pages/SignIn'
 import SignUp from './pages/SignUp'
 import MyCourses from './pages/MyCourses'
+import MockCheckout from './pages/MockCheckout'
 
 function App() {
   return (
@@ -26,6 +27,7 @@ function App() {
           <Route path="/signin" element={<SignIn />} />
           <Route path="/signup" element={<SignUp />} />
           <Route path="/my-courses" element={<MyCourses />} />
+          <Route path="/mock-checkout/:sessionId" element={<MockCheckout />} />
           <Route path="/cart" element={<Navigate to="/courses" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

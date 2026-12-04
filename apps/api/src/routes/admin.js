@@ -7,6 +7,7 @@ import { Order } from '../models/Order.js'
 import { Outbox } from '../models/Outbox.js'
 import { User } from '../models/User.js'
 import { toSlug } from '../services/slug.js'
+import { refundOrder } from '../services/refunds.js'
 
 const router = Router()
 
@@ -52,6 +53,14 @@ router.get('/orders', wrap(async (req, res) => {
     .sort({ createdAt: -1 })
     .limit(500)
   res.json({ items })
+}))
+
+router.post('/orders/:id/refund', wrap(async (req, res) => {
+  const result = await refundOrder(req.params.id)
+  res.json({
+    order: result.order,
+    idempotentReplay: result.idempotentReplay,
+  })
 }))
 
 router.get('/outbox', wrap(async (req, res) => {

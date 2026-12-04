@@ -14,6 +14,8 @@ const OutboxSchema = new mongoose.Schema(
     attempts: { type: Number, required: true, default: 0 },
     lastError: { type: String, default: '' },
     nextAttemptAt: { type: Date, required: true, default: Date.now },
+    lockedAt: { type: Date, default: null },
+    lockedBy: { type: String, default: '' },
     sentAt: { type: Date, default: null },
   },
   { timestamps: true }

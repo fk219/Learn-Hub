@@ -8,6 +8,7 @@ import { Order } from '../src/models/Order.js'
 import { Outbox } from '../src/models/Outbox.js'
 import { Enrollment } from '../src/models/Enrollment.js'
 import { hashPassword } from '../src/services/password.js'
+import { signAccessToken } from '../src/services/jwt.js'
 import {
   handleCheckoutCompleted,
   handleCheckoutFailed,
@@ -225,6 +226,7 @@ describe('payments', () => {
 
     expect(first.status).toBe(200)
     expect(second.status).toBe(200)
+    expect(second.body.duplicate).toBe(true)
     expect((await Order.findById(order._id)).status).toBe('paid')
     expect(await Enrollment.countDocuments({ userId: user._id })).toBe(1)
     expect(await Outbox.countDocuments({ dedupeKey: `receipt:${order._id}` })).toBe(1)
@@ -256,6 +258,34 @@ describe('payments', () => {
     const result = await handleCheckoutFailed({ id: 'cs_expired' })
     expect(result.handled).toBe(true)
     expect((await Order.findById(order._id)).status).toBe('failed')
+  })
+
+  test('outbox claims a message once and reclaims a stale lock', async () => {
+    const user = await makeUser()
+    const course = await makeCourse()
+    const order = await makeOrder(user, course, { stripeCheckoutSessionId: 'cs_lock' })
+    await handleCheckoutCompleted({ id: 'cs_lock' })
+
+    await Outbox.updateOne(
+      { dedupeKey: `receipt:${order._id}` },
+      { $set: { lockedAt: new Date(), lockedBy: 'other-worker' } }
+    )
+
+    const blocked = await dispatchOutbox({ transport: { send: async () => {} } })
+    expect(blocked.scanned).toBe(0)
+
+    await Outbox.updateOne(
+      { dedupeKey: `receipt:${order._id}` },
+      { $set: { lockedAt: new Date(Date.now() - 120_000) } }
+    )
+
+    const reclaimed = await dispatchOutbox({ transport: { send: async () => {} } })
+    expect(reclaimed.scanned).toBe(1)
+    expect(reclaimed.sent).toBe(1)
+
+    const sent = await Outbox.findOne({ dedupeKey: `receipt:${order._id}` })
+    expect(sent.lockedAt).toBeNull()
+    expect(sent.lockedBy).toBe('')
   })
 
   test('outbox retries with backoff and then sends the receipt', async () => {
@@ -290,5 +320,86 @@ describe('payments', () => {
     expect(sent.status).toBe('sent')
     expect(sent.attempts).toBe(2)
     expect(sent.sentAt).toBeTruthy()
+  })
+
+  test('an admin refund revokes access, records the refund, and is idempotent', async () => {
+    const app = createApp()
+    const admin = await makeUser({ role: 'admin', email: 'refund-admin@example.com' })
+    const buyer = await makeUser({ email: 'refund-buyer@example.com' })
+    const course = await makeCourse()
+    const order = await makeOrder(buyer, course, { stripeCheckoutSessionId: 'cs_refund' })
+    await handleCheckoutCompleted({ id: 'cs_refund' })
+
+    expect((await Enrollment.findOne({ userId: buyer._id })).status).toBe('active')
+
+    const token = signAccessToken(admin)
+    const first = await request(app)
+      .post(`/api/admin/orders/${order._id}/refund`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({})
+
+    expect(first.status).toBe(200)
+    expect(first.body.order.status).toBe('refunded')
+    expect(first.body.idempotentReplay).toBe(false)
+
+    const second = await request(app)
+      .post(`/api/admin/orders/${order._id}/refund`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({})
+
+    expect(second.status).toBe(200)
+    expect(second.body.idempotentReplay).toBe(true)
+
+    const refunded = await Order.findById(order._id)
+    expect(refunded.refundedAt).toBeTruthy()
+    expect((await Enrollment.findOne({ userId: buyer._id })).status).toBe('revoked')
+    expect(await Outbox.countDocuments({ dedupeKey: `refund:${order._id}` })).toBe(1)
+  })
+
+  test('a second paid order keeps access to the same course', async () => {
+    const app = createApp()
+    const admin = await makeUser({ role: 'admin', email: 'refund-admin-2@example.com' })
+    const buyer = await makeUser({ email: 'refund-buyer-2@example.com' })
+    const course = await makeCourse()
+    const first = await makeOrder(buyer, course, { stripeCheckoutSessionId: 'cs_refund_a' })
+    await makeOrder(buyer, course, { stripeCheckoutSessionId: 'cs_refund_b', status: 'paid' })
+    await handleCheckoutCompleted({ id: 'cs_refund_a' })
+
+    const res = await request(app)
+      .post(`/api/admin/orders/${first._id}/refund`)
+      .set('Authorization', `Bearer ${signAccessToken(admin)}`)
+      .send({})
+
+    expect(res.status).toBe(200)
+    expect((await Enrollment.findOne({ userId: buyer._id })).status).toBe('active')
+  })
+
+  test('a pending order cannot be refunded', async () => {
+    const app = createApp()
+    const admin = await makeUser({ role: 'admin', email: 'refund-admin-3@example.com' })
+    const buyer = await makeUser({ email: 'refund-buyer-3@example.com' })
+    const course = await makeCourse()
+    const order = await makeOrder(buyer, course, { stripeCheckoutSessionId: 'cs_not_paid' })
+
+    const res = await request(app)
+      .post(`/api/admin/orders/${order._id}/refund`)
+      .set('Authorization', `Bearer ${signAccessToken(admin)}`)
+      .send({})
+
+    expect(res.status).toBe(409)
+  })
+
+  test('only an admin can refund an order', async () => {
+    const app = createApp()
+    const buyer = await makeUser({ email: 'refund-buyer-4@example.com' })
+    const course = await makeCourse()
+    const order = await makeOrder(buyer, course, { stripeCheckoutSessionId: 'cs_refund_forbidden' })
+
+    const res = await request(app)
+      .post(`/api/admin/orders/${order._id}/refund`)
+      .set('Authorization', `Bearer ${signAccessToken(buyer)}`)
+      .send({})
+
+    expect(res.status).toBe(403)
   })
 })

@@ -36,6 +36,7 @@ export default function CourseDetail() {
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
   const [actionError, setActionError] = useState('')
+  const [checkoutBusy, setCheckoutBusy] = useState(false)
 
   const loadCourse = useCallback(async () => {
     setLoading(true)
@@ -118,6 +119,30 @@ export default function CourseDetail() {
       return null
     } finally {
       setSaving(false)
+    }
+  }
+
+  const buyCourse = async () => {
+    if (!user) {
+      requireSignIn()
+      return
+    }
+    setCheckoutBusy(true)
+    setActionError('')
+    setMessage('')
+    try {
+      const result = await apiFetch('/api/payments/checkout', {
+        method: 'POST',
+        body: JSON.stringify({
+          courseIds: [course._id],
+          idempotencyKey: `course:${course._id}:${Date.now()}`,
+        }),
+      })
+      if (!result.checkoutUrl) throw new Error('Checkout URL missing')
+      window.location.assign(result.checkoutUrl)
+    } catch (error) {
+      setActionError(error.message || 'Checkout could not be started.')
+      setCheckoutBusy(false)
     }
   }
 
@@ -252,17 +277,50 @@ export default function CourseDetail() {
                   </div>
                 ) : (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => void enroll()}
-                      disabled={saving || authLoading}
-                      className="btn-primary mt-5 w-full disabled:opacity-50"
-                    >
-                      {user ? 'Enroll in this course' : 'Sign in to enroll'}
-                    </button>
-                    <p className="mt-3 text-center font-mono text-[9px] uppercase leading-relaxed tracking-[0.12em] text-muted">
-                      Demo enrollment · No payment is taken
-                    </p>
+                    {course.priceCents > 0 ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void buyCourse()}
+                          disabled={checkoutBusy || authLoading}
+                          className="btn-primary mt-5 w-full disabled:opacity-50"
+                        >
+                          {!user
+                            ? 'Sign in to buy'
+                            : checkoutBusy
+                              ? 'Opening checkout…'
+                              : `Buy this course · ${formatPrice(course.priceCents, course.currency)}`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void enroll()}
+                          disabled={saving || checkoutBusy || authLoading}
+                          className="mt-3 w-full text-center font-mono text-[9px] uppercase tracking-[0.12em] text-muted underline decoration-line underline-offset-4 transition-colors hover:text-ink disabled:opacity-50"
+                        >
+                          {saving ? 'Enrolling…' : 'Preview enrollment · no payment'}
+                        </button>
+                        <p className="mt-3 text-center font-mono text-[9px] uppercase leading-relaxed tracking-[0.12em] text-muted">
+                          Stripe test mode · no card is charged
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void enroll()}
+                          disabled={saving || authLoading}
+                          className="btn-primary mt-5 w-full disabled:opacity-50"
+                        >
+                          {user ? 'Enroll in this course' : 'Sign in to enroll'}
+                        </button>
+                        <p className="mt-3 text-center font-mono text-[9px] uppercase leading-relaxed tracking-[0.12em] text-muted">
+                          Free course · no payment is taken
+                        </p>
+                      </>
+                    )}
+                    {actionError && (
+                      <p className="mt-3 text-xs text-[#B0413E]" role="alert">{actionError}</p>
+                    )}
                   </>
                 )}
               </div>

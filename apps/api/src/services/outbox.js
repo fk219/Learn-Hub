@@ -3,6 +3,7 @@ import { Outbox } from '../models/Outbox.js'
 const MAX_ATTEMPTS = 5
 const BASE_BACKOFF_MS = 30_000
 const MAX_BACKOFF_MS = 15 * 60_000
+const LOCK_MS = 60_000
 
 const logTransport = {
   async send(message) {
@@ -23,10 +24,15 @@ export const resendTransport = {
     }
 
     const amount = ((message.payload?.amountTotalCents || 0) / 100).toFixed(2)
-    const subject =
-      message.type === 'order.receipt'
+    const refund = message.type === 'order.refunded'
+    const subject = refund
+      ? 'Your LearnHub refund'
+      : message.type === 'order.receipt'
         ? 'Your LearnHub receipt'
         : `LearnHub ${message.type}`
+    const body = refund
+      ? `Hi ${message.payload?.userName || 'there'},\n\nYour LearnHub payment of ${amount} ${message.payload?.currency || 'usd'} was refunded.\nOrder: ${message.payload?.orderId}\n\nAccess to the refunded courses has been removed.`
+      : `Hi ${message.payload?.userName || 'there'},\n\nYour LearnHub payment of ${amount} ${message.payload?.currency || 'usd'} is confirmed.\nOrder: ${message.payload?.orderId}\n\nYou can continue from My learning.`
 
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -38,7 +44,7 @@ export const resendTransport = {
         from: process.env.EMAIL_FROM || 'no-reply@furqankhan.dev',
         to: [to],
         subject,
-        text: `Hi ${message.payload?.userName || 'there'},\n\nYour LearnHub payment of ${amount} ${message.payload?.currency || 'usd'} is confirmed.\nOrder: ${message.payload?.orderId}\n\nYou can continue from My learning.`,
+        text: body,
         ...(process.env.EMAIL_REPLY_TO ? { reply_to: process.env.EMAIL_REPLY_TO } : {}),
       }),
     })
@@ -52,6 +58,8 @@ export const resendTransport = {
 
 const defaultTransport =
   process.env.EMAIL_TRANSPORT === 'resend' ? resendTransport : logTransport
+
+const workerId = `${process.pid}:${Math.random().toString(36).slice(2, 10)}`
 
 export async function enqueueOutbox({ type, dedupeKey, payload }) {
   await Outbox.updateOne(
@@ -70,48 +78,75 @@ export async function enqueueOutbox({ type, dedupeKey, payload }) {
   )
 }
 
+/**
+ * Atomically claim one due message. A second worker skips a message that is
+ * already locked. A crashed worker's lock expires after LOCK_MS so the message
+ * is retried instead of being stranded.
+ */
+async function claimNext(now) {
+  const staleBefore = new Date(now.getTime() - LOCK_MS)
+  return Outbox.findOneAndUpdate(
+    {
+      status: 'pending',
+      nextAttemptAt: { $lte: now },
+      $or: [{ lockedAt: null }, { lockedAt: { $lte: staleBefore } }],
+    },
+    { $set: { lockedAt: now, lockedBy: workerId } },
+    { sort: { nextAttemptAt: 1 }, new: true }
+  )
+}
+
+async function release(message, update) {
+  await Outbox.updateOne(
+    { _id: message._id, lockedBy: workerId },
+    { $set: { ...update, lockedAt: null, lockedBy: '' } }
+  )
+}
+
 export async function dispatchOutbox({
   limit = 20,
   now = new Date(),
   transport = defaultTransport,
 } = {}) {
-  const messages = await Outbox.find({
-    status: 'pending',
-    nextAttemptAt: { $lte: now },
-  })
-    .sort({ nextAttemptAt: 1 })
-    .limit(limit)
-
+  let scanned = 0
   let sent = 0
   let failed = 0
 
-  for (const message of messages) {
+  while (scanned < limit) {
+    const message = await claimNext(now)
+    if (!message) break
+    scanned += 1
+
     try {
       await transport.send(message)
-      message.status = 'sent'
-      message.attempts += 1
-      message.sentAt = new Date()
-      message.lastError = ''
-      await message.save()
+      await release(message, {
+        status: 'sent',
+        attempts: message.attempts + 1,
+        sentAt: new Date(),
+        lastError: '',
+      })
       sent += 1
     } catch (error) {
-      message.attempts += 1
-      message.lastError = String(error?.message || error).slice(0, 500)
-      if (message.attempts >= MAX_ATTEMPTS) {
-        message.status = 'failed'
-      } else {
-        const backoff = Math.min(
-          BASE_BACKOFF_MS * 2 ** (message.attempts - 1),
-          MAX_BACKOFF_MS
-        )
-        message.nextAttemptAt = new Date(Date.now() + backoff)
+      const attempts = message.attempts + 1
+      const update = {
+        attempts,
+        lastError: String(error?.message || error).slice(0, 500),
       }
-      await message.save()
+
+      if (attempts >= MAX_ATTEMPTS) {
+        update.status = 'failed'
+      } else {
+        update.nextAttemptAt = new Date(
+          Date.now() + Math.min(BASE_BACKOFF_MS * 2 ** (attempts - 1), MAX_BACKOFF_MS)
+        )
+      }
+
+      await release(message, update)
       failed += 1
     }
   }
 
-  return { scanned: messages.length, sent, failed }
+  return { scanned, sent, failed }
 }
 
 export function startOutboxWorker({ intervalMs = 15_000 } = {}) {

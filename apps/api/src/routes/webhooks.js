@@ -5,6 +5,7 @@ import {
   handleCheckoutCompleted,
   handleCheckoutFailed,
 } from '../services/stripeWebhook.js'
+import { claimEvent, failEvent, finishEvent } from '../services/webhookLedger.js'
 
 const router = Router()
 
@@ -41,22 +42,41 @@ router.post('/stripe', express.raw({ type: 'application/json' }), async (req, re
       }
     }
 
-    if (PAID_EVENTS.has(event.type)) {
-      // Delayed payment methods fire checkout.session.completed before the
-      // money settles. Wait for checkout.session.async_payment_succeeded.
-      if (event.data?.object?.payment_status === 'unpaid') {
-        return res.json({ received: true, pending: true })
+    const claim = await claimEvent(event)
+    if (!claim.claimed) {
+      return res.json({
+        received: true,
+        duplicate: Boolean(claim.duplicate),
+        inProgress: Boolean(claim.inProgress),
+      })
+    }
+
+    try {
+      if (PAID_EVENTS.has(event.type)) {
+        // Delayed payment methods fire checkout.session.completed before the
+        // money settles. Wait for checkout.session.async_payment_succeeded.
+        if (event.data?.object?.payment_status === 'unpaid') {
+          await finishEvent(claim.ledger, { status: 'ignored', result: { pending: true } })
+          return res.json({ received: true, pending: true })
+        }
+
+        const result = await handleCheckoutCompleted(event.data.object)
+        await finishEvent(claim.ledger, { status: 'handled', result })
+        return res.json({ received: true, ...result })
       }
-      const result = await handleCheckoutCompleted(event.data.object)
-      return res.json({ received: true, ...result })
-    }
 
-    if (FAILED_EVENTS.has(event.type)) {
-      const result = await handleCheckoutFailed(event.data.object)
-      return res.json({ received: true, ...result })
-    }
+      if (FAILED_EVENTS.has(event.type)) {
+        const result = await handleCheckoutFailed(event.data.object)
+        await finishEvent(claim.ledger, { status: 'handled', result })
+        return res.json({ received: true, ...result })
+      }
 
-    res.json({ received: true, ignored: true })
+      await finishEvent(claim.ledger, { status: 'ignored' })
+      res.json({ received: true, ignored: true })
+    } catch (error) {
+      await failEvent(claim.ledger, error)
+      throw error
+    }
   } catch (error) {
     next(error)
   }
