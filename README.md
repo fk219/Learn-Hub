@@ -174,6 +174,10 @@ cp apps/admin/.env.example apps/admin/.env
 | `STRIPE_SECRET_KEY` | No | Only needed for a real Stripe checkout session and signature verification. |
 | `STRIPE_WEBHOOK_SECRET` | No | Only needed when `STRIPE_MOCK` is not `1`. |
 | `WEB_APP_URL` | No | Base URL used in Stripe success/cancel redirects. Defaults to `http://localhost:5173`. |
+| `EMAIL_TRANSPORT` | No | `log` keeps the demo local; `resend` sends receipts through Resend. |
+| `RESEND_API_KEY` | For email | Resend key that can send from `furqankhan.dev`. |
+| `EMAIL_FROM` | No | Sender address for receipts. Defaults to `no-reply@furqankhan.dev`. |
+| `EMAIL_REPLY_TO` | No | Reply-to address, normally `furqank219@gmail.com`. |
 | `PORT` | No | API port; defaults to `4000`. |
 | `VITE_API_URL` | Yes for both frontends | API base URL. Vite bakes it into the build. |
 | `VITE_WEB_URL` | Admin app | Learner app URL used by the admin link. |
@@ -270,7 +274,7 @@ Create a MongoDB Atlas database, allow the Render service to connect, and start 
 
 - Enrollment in the learner UI is a demo action. No payment is taken; the checkout API exists alongside it, not inside the course page.
 - The Stripe path is optional. The demo runs with `STRIPE_MOCK=1`, which skips signature verification. Set `STRIPE_MOCK=0` and supply real test keys before claiming signed webhooks in production.
-- The outbox transport writes structured lines to stdout. There is no email provider, SMTP credential, or delivery dashboard; the admin API exposes the queue.
+- The outbox transport logs to stdout in the demo and sends through Resend when `EMAIL_TRANSPORT=resend` and `RESEND_API_KEY` are configured. The admin API exposes the queue.
 - The outbox worker is an in-process interval. Running several API instances can scan the same message concurrently; the dedupe key prevents duplicate records, but a production worker needs an atomic claim (`findOneAndUpdate` with a lease) or a single worker.
 - Webhook event ids are not stored. Fulfilment is made idempotent by order status, enrollment upserts, and the outbox dedupe key, so a repeated event is safe rather than ignored by event id.
 - Refunds are modelled on the order status but there is no refund webhook handler or Stripe refund call.

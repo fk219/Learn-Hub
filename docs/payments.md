@@ -99,7 +99,9 @@ one, and on failure increments `attempts` and schedules an exponential backoff
 After five failed attempts the message moves to `failed`. A successful send marks it
 `sent` with `sentAt`.
 
-The demo uses a stdout transport. The admin API exposes `GET /api/admin/outbox`
+The default demo transport writes to stdout. With `EMAIL_TRANSPORT=resend` and
+`RESEND_API_KEY`, receipts are sent through Resend from `no-reply@furqankhan.dev`.
+The admin API exposes `GET /api/admin/outbox`.
 with the latest 200 messages and the pending count. The worker starts with the API
 on a 15-second interval and calls `unref()` so tests and short-lived scripts can
 exit.
@@ -137,8 +139,9 @@ enrollment, lesson completion, reload, and the persisted route position.
 
 - **No live checkout UI.** The learner app enrolls directly; the checkout route is
   exercised by API tests and can be called by a client, but there is no cart page.
-- **No real email delivery.** The outbox transport logs. Swapping in an email
-  provider means changing one function and adding credentials.
+- **Email is opt-in.** The default outbox transport logs. Set
+  `EMAIL_TRANSPORT=resend` and `RESEND_API_KEY` to send through Resend. The demo
+  can run without an email provider.
 - **No distributed worker lock.** Two API instances can scan the same due message.
   The dedupe key prevents duplicate records, not duplicate sends. Production needs
   an atomic claim with a lease.
