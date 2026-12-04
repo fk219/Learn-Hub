@@ -8,6 +8,8 @@
 
 LearnHub is a studio-style learning platform for people who want a sequence rather than an endless content feed. A course is a visible route of modules and lessons, each lesson names the work it should make possible, and progress follows the learner's account. A separate admin ledger manages the catalogue and reads the enrollment record.
 
+The learner landing page is a studio wall: the current route hangs as a taped sheet with pinned desk notes, and the module route draws itself as a line of stops below.
+
 Part of [Furqan Khan's portfolio](https://furqankhan.dev).
 
 **Live:** https://learnhub.furqankhan.dev · **Source:** https://github.com/fk219/Learn-Hub · **Case study:** https://furqankhan.dev
