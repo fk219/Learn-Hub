@@ -12,7 +12,7 @@ const logTransport = {
   },
 }
 
-const resendTransport = {
+export const resendTransport = {
   async send(message) {
     const to = message.payload?.userEmail
     const apiKey = process.env.RESEND_API_KEY
