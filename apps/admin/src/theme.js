@@ -10,7 +10,9 @@
     try {
       const stored = localStorage.getItem(KEY);
       if (stored === "light" || stored === "dark") return stored;
-    } catch {}
+    } catch {
+      /* Storage can be blocked; fall back to the document theme. */
+    }
     return root.dataset.theme === "light" ? "light" : "dark";
   };
 
@@ -26,7 +28,9 @@
     root.style.colorScheme = theme;
     try {
       localStorage.setItem(KEY, theme);
-    } catch {}
+    } catch {
+      /* Storage can be blocked; the theme still applies for this page. */
+    }
     if (button) {
       button.innerHTML = icon(theme === "dark" ? "sun" : "moon");
       button.setAttribute("aria-label", label(theme));
