@@ -68,10 +68,10 @@ export function createApp() {
 
   app.use(express.json())
 
+  app.use('/api', apiLimiter)
   app.use('/api/auth/login', authLimiter)
   app.use('/api/auth/register', authLimiter)
   app.use('/api/payments/checkout', checkoutLimiter)
-  app.use('/api', apiLimiter)
 
   app.use('/api/auth', authRoutes)
   app.use('/api/courses', coursesRoutes)
