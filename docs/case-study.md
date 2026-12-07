@@ -4,6 +4,15 @@
 
 ![Architecture](architecture.svg)
 
+| Proof | Where |
+|---|---|
+| Live learner site | https://learnhub.furqankhan.dev |
+| Live admin ledger | https://learnhub-admin.furqankhan.dev |
+| Demo admin | `admin@learnhub.example` / `LearnHub123!` |
+| Demo learner | `demo@learnhub.example` / `LearnHubDemo123!` |
+| Tests | 32 API tests + 1 Playwright learning flow; `cd apps/api && npm test` |
+| CI | https://github.com/fk219/Learn-Hub/actions/workflows/ci.yml |
+
 ## Problem
 
 Most course sites present a feed. LearnHub needs a route: a course is a sequence of modules and lessons, each lesson names the work it enables, and the learner always sees the next open lesson. A separate admin ledger manages the catalogue and reads real enrollment and order records. The paid path adds Stripe checkout, signed webhooks, refunds, and receipt delivery without duplicating enrollments or receipts.
