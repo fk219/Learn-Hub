@@ -51,6 +51,10 @@ Build output:
 
 The two frontends are separate builds; the admin ledger does not ship in the learner bundle.
 
+## Cold start
+
+The free-tier API can take up to a minute to wake; the first demo login after idle may sit on “Signing in” until it responds. Sign in once after the wake. If the ledger renders zeros from a stale session, sign out and sign in again.
+
 ## Findings
 
 - **Fixed in this pass:** the API had no rate limiting. Auth, checkout, and the general API now have separate windows.
