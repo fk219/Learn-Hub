@@ -14,6 +14,7 @@ Scope: learner auth, enrollment/progress, admin access, Stripe checkout, webhook
 - General API: 300 requests / 15 minutes per IP.
 - Auth: 20 requests / 15 minutes per IP.
 - Checkout: 20 requests / 10 minutes per IP.
+- Live check: `POST /api/auth/login` returns `ratelimit-limit: 20`.
 - Limits are skipped in tests and use `trust proxy` so the client IP is correct behind Render/Vercel.
 - Zod validates auth, admin course writes, enrollment, progress, and payment requests.
 - Stripe webhooks are mounted before `express.json()` so the signature is verified over the raw body; invalid signatures return 400.
