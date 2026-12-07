@@ -12,6 +12,14 @@ The learner landing page is a studio wall: the current route hangs as a taped sh
 
 Part of [Furqan Khan's portfolio](https://furqankhan.dev).
 
+## Review this project
+
+- [Case study](docs/case-study.md): the course route, checkout/webhook fulfilment, refunds, and trade-offs.
+- [Architecture](docs/architecture.svg): learner/admin apps, API, MongoDB, Stripe, the event ledger, and the leased outbox.
+- [90-second walkthrough](docs/walkthrough.md): the exact learner and admin demo path.
+- [Security and performance pass](docs/security-performance.md): rate limits, webhook verification, event claims, indexes, and live LCP.
+- [CI](https://github.com/fk219/Learn-Hub/actions/workflows/ci.yml): 32 API tests plus the Playwright learning flow.
+
 **Live:** https://learnhub.furqankhan.dev · **Source:** https://github.com/fk219/Learn-Hub · **Case study:** https://furqankhan.dev
 
 ## What it is

@@ -1,0 +1,9 @@
+flowchart LR
+  L[Learner app<br/>React + Vite] -->|Bearer JWT| API[Express API]
+  A[Admin ledger<br/>React + Vite] -->|Bearer JWT| API
+  API --> DB[(MongoDB)]
+  API --> ST[Stripe<br/>checkout + webhook]
+  API --> WH[Webhook event ledger]
+  API --> OB[Leased outbox]
+  OB --> MAIL[Receipt email]
+  API --> ENR[Idempotent enrollment]
