@@ -1,6 +1,7 @@
 import express from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
+import rateLimit from 'express-rate-limit'
 import mongoose from 'mongoose'
 import authRoutes from './routes/auth.js'
 import coursesRoutes from './routes/courses.js'
@@ -9,8 +10,38 @@ import meRoutes from './routes/me.js'
 import paymentsRoutes from './routes/payments.js'
 import webhookRoutes from './routes/webhooks.js'
 
+const skipInTests = () => process.env.NODE_ENV === 'test'
+
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  skip: skipInTests,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: { message: 'Too many requests. Try again later.' } },
+})
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  skip: skipInTests,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: { message: 'Too many sign-in attempts. Try again later.' } },
+})
+
+const checkoutLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 20,
+  skip: skipInTests,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: { message: 'Too many checkout attempts. Try again later.' } },
+})
+
 export function createApp() {
   const app = express()
+  app.set('trust proxy', 1)
 
   app.use(helmet())
 
@@ -36,6 +67,11 @@ export function createApp() {
   app.use('/api/webhooks', webhookRoutes)
 
   app.use(express.json())
+
+  app.use('/api/auth/login', authLimiter)
+  app.use('/api/auth/register', authLimiter)
+  app.use('/api/payments/checkout', checkoutLimiter)
+  app.use('/api', apiLimiter)
 
   app.use('/api/auth', authRoutes)
   app.use('/api/courses', coursesRoutes)
