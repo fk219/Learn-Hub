@@ -1,0 +1,1 @@
+﻿LearnHub: a course is a route, not a feed. Lessons name the work they enable, the next open lesson is derived from what you finished, and the paid path survives retried checkouts, replayed webhooks, and crashed workers - one receipt, zero duplicates.

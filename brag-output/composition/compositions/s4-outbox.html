@@ -1,0 +1,164 @@
+<template>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      background: #f1efe8;
+      font-family: "Inter", sans-serif;
+      color: #111318;
+      overflow: hidden;
+    }
+    .s4-kicker {
+      position: absolute;
+      top: 72px;
+      left: 120px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 28px;
+      letter-spacing: 0.28em;
+      text-transform: uppercase;
+      color: rgba(17, 19, 24, 0.55);
+    }
+    .s4-card {
+      position: absolute;
+      left: 260px;
+      top: 210px;
+      width: 900px;
+      background: #faf9f4;
+      border: 1px solid rgba(17, 19, 24, 0.16);
+      border-radius: 12px;
+      padding: 40px 50px;
+    }
+    .s4-msg {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      color: #111318;
+      line-height: 1.75;
+    }
+    .s4-msg .key { color: #2743d6; font-weight: 700; }
+    .s4-lease {
+      margin-top: 26px;
+      height: 14px;
+      border-radius: 7px;
+      background: #e7e0d2;
+      overflow: hidden;
+    }
+    .s4-lease-fill {
+      height: 100%;
+      width: 100%;
+      background: #2743d6;
+      border-radius: 7px;
+    }
+    .s4-crash {
+      position: absolute;
+      left: 260px;
+      top: 620px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      font-weight: 700;
+      color: #a83220;
+      opacity: 0;
+    }
+    .s4-retry {
+      position: absolute;
+      left: 260px;
+      top: 690px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      font-weight: 700;
+      color: #3f7d1f;
+      opacity: 0;
+    }
+    .s4-side {
+      position: absolute;
+      left: 1280px;
+      top: 260px;
+      width: 500px;
+      font-size: 26px;
+      color: rgba(17, 19, 24, 0.68);
+      line-height: 1.6;
+    }
+    .s4-side strong { color: #111318; }
+    .s4-metrics {
+      position: absolute;
+      left: 260px;
+      top: 810px;
+      display: flex;
+      gap: 26px;
+      opacity: 0;
+    }
+    .s4-metric {
+      background: #111318;
+      color: #f1efe8;
+      border-radius: 10px;
+      padding: 22px 36px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 30px;
+      font-weight: 700;
+    }
+    .s4-metric span {
+      color: #c6f24e;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s4" data-width="1920" data-height="1080">
+    <div id="s4-kicker-clip" class="clip" data-start="0.05" data-duration="5.15" data-track-index="1">
+      <p id="s4-kicker" class="s4-kicker">Receipt outbox · Leased, deduped</p>
+    </div>
+
+    <div id="s4-card-clip" class="clip" data-start="0.15" data-duration="5.05" data-track-index="2">
+      <div id="s4-card" class="s4-card">
+        <p class="s4-msg">
+          mail #17 — receipt for order 8-331<br />
+          dedupe key <span class="key">r-9f2a7c</span><br />
+          lease <span class="key">45s</span> — claimed by worker B
+        </p>
+        <div class="s4-lease"><div id="s4-lease-fill" class="s4-lease-fill"></div></div>
+      </div>
+    </div>
+
+    <div id="s4-crash-clip" class="clip" data-start="2.2" data-duration="2.8" data-track-index="3">
+      <p id="s4-crash" class="s4-crash">worker crashed — message still claimed</p>
+    </div>
+
+    <div id="s4-retry-clip" class="clip" data-start="3.4" data-duration="1.6" data-track-index="4">
+      <p id="s4-retry" class="s4-retry">lease expired — retried by worker C</p>
+    </div>
+
+    <div id="s4-side-clip" class="clip" data-start="1.2" data-duration="3.8" data-track-index="3">
+      <p id="s4-side" class="s4-side"><strong>One receipt, ever.</strong> A Mongo lease means two workers cannot send the same mail — and a crashed worker's message is retried after the lease expires.</p>
+    </div>
+
+    <div id="s4-metrics-clip" class="clip" data-start="4.3" data-duration="0.7" data-track-index="5">
+      <div id="s4-metrics" class="s4-metrics">
+        <div id="s4-m1" class="s4-metric"><span>1</span> receipt</div>
+        <div id="s4-m2" class="s4-metric"><span>0</span> duplicates</div>
+      </div>
+    </div>
+
+    <!-- SFX -->
+    <audio id="s4-t1" data-start="2.25" data-duration="0.06" data-track-index="8" data-volume="0.5" src="assets/sfx/tick-soft.ogg"></audio>
+    <audio id="s4-t2" data-start="3.45" data-duration="0.06" data-track-index="8" data-volume="0.5" src="assets/sfx/tick-soft.ogg"></audio>
+    <audio id="s4-t3" data-start="4.35" data-duration="0.06" data-track-index="8" data-volume="0.5" src="assets/sfx/tick-soft.ogg"></audio>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#s4-kicker", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.4, ease: "power3.out" }, 0.05);
+    tl.fromTo("#s4-card", { opacity: 0, y: 34 }, { opacity: 1, y: 0, duration: 0.55, ease: "power4.out" }, 0.15);
+    tl.fromTo("#s4-side", { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 1.2);
+
+    // lease drains
+    tl.fromTo("#s4-lease-fill", { width: "100%" }, { width: "18%", duration: 3.1, ease: "none" }, 0.5);
+
+    // crash chip
+    tl.fromTo("#s4-crash", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.4, ease: "power3.out" }, 2.25);
+
+    // retry after lease expiry
+    tl.fromTo("#s4-retry", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.4, ease: "power3.out" }, 3.45);
+
+    tl.fromTo("#s4-metrics", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 4.3);
+    tl.to(["#s4-kicker-clip", "#s4-card-clip", "#s4-crash-clip", "#s4-retry-clip", "#s4-side-clip", "#s4-metrics-clip"], { opacity: 0, duration: 0.3, ease: "power2.in" }, 4.85);
+    window.__timelines["s4"] = tl;
+  </script>
+</template>

@@ -1,0 +1,87 @@
+<template>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      background: #f1efe8;
+      font-family: "Inter", sans-serif;
+      color: #111318;
+      overflow: hidden;
+    }
+    .s1-kicker {
+      position: absolute;
+      top: 72px;
+      left: 120px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 28px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: rgba(17, 19, 24, 0.55);
+    }
+    .s1-word {
+      position: absolute;
+      left: 110px;
+      top: 340px;
+      font-family: "Inter", sans-serif;
+      font-weight: 700;
+      font-size: 165px;
+      line-height: 1.1;
+      color: #111318;
+      letter-spacing: -0.03em;
+    }
+    .s1-word em {
+      font-style: normal;
+      color: #2743d6;
+    }
+    .s1-route {
+      position: absolute;
+      left: 120px;
+      top: 900px;
+      width: 720px;
+      height: 6px;
+      background: #2743d6;
+      border-radius: 3px;
+    }
+    .s1-station {
+      position: absolute;
+      top: 886px;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: #f1efe8;
+      border: 5px solid #2743d6;
+    }
+    .s1-station--a { left: 96px; }
+    .s1-station--b { left: 774px; }
+  </style>
+
+  <div id="root" data-composition-id="s1" data-width="1920" data-height="1080">
+    <div id="s1-kicker-clip" class="clip" data-start="0.05" data-duration="3.55" data-track-index="2">
+      <p id="s1-kicker" class="s1-kicker">LearnHub · The course route</p>
+    </div>
+    <div id="s1-word-clip" class="clip" data-start="0.2" data-duration="3.4" data-track-index="2">
+      <h1 id="s1-word" class="s1-word">A route,<br /><em>not a feed.</em></h1>
+    </div>
+    <div id="s1-route-clip" class="clip" data-start="1.5" data-duration="2.1" data-track-index="2">
+      <span id="s1-route" class="s1-route" data-layout-ignore></span>
+      <span id="s1-station-a" class="s1-station s1-station--a" data-layout-ignore></span>
+      <span id="s1-station-b" class="s1-station s1-station--b" data-layout-ignore></span>
+    </div>
+
+    <!-- SFX -->
+    <audio id="s1-tick" data-start="1.5" data-duration="0.06" data-track-index="8" data-volume="0.45" src="assets/sfx/tick-soft.ogg"></audio>
+    <audio id="s1-land" data-start="1.9" data-duration="0.12" data-track-index="8" data-volume="0.5" src="assets/sfx/logo-land.ogg"></audio>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#s1-kicker", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 0.05);
+    tl.fromTo("#s1-word", { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.6, ease: "power4.out" }, 0.2);
+    tl.fromTo("#s1-route", { opacity: 0, scaleX: 0 }, { opacity: 1, scaleX: 1, duration: 0.6, ease: "power3.inOut" }, 1.5);
+    tl.fromTo("#s1-station-a", { opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(2)" }, 1.5);
+    tl.fromTo("#s1-station-b", { opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(2)" }, 2.05);
+    tl.to(["#s1-word-clip", "#s1-route-clip", "#s1-kicker-clip"], { opacity: 0, duration: 0.3, ease: "power2.in" }, 3.25);
+    window.__timelines["s1"] = tl;
+  </script>
+</template>

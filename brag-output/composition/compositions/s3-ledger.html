@@ -1,0 +1,123 @@
+<template>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      background: #f1efe8;
+      font-family: "Inter", sans-serif;
+      color: #111318;
+      overflow: hidden;
+    }
+    .s3-kicker {
+      position: absolute;
+      top: 72px;
+      left: 120px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 28px;
+      letter-spacing: 0.28em;
+      text-transform: uppercase;
+      color: rgba(17, 19, 24, 0.55);
+    }
+    .s3-row {
+      display: flex;
+      align-items: center;
+      gap: 30px;
+      background: #faf9f4;
+      border: 1px solid rgba(17, 19, 24, 0.16);
+      border-radius: 10px;
+      padding: 32px 42px;
+      margin-bottom: 26px;
+      width: 1500px;
+      opacity: 0;
+    }
+    .s3-evt {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 27px;
+      font-weight: 700;
+      color: #111318;
+      width: 330px;
+      flex-shrink: 0;
+    }
+    .s3-verdict {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #3f7d1f;
+    }
+    .s3-verdict--dup {
+      color: #2743d6;
+    }
+    .s3-note {
+      margin-left: auto;
+      font-size: 23px;
+      color: rgba(17, 19, 24, 0.62);
+    }
+    .s3-rows {
+      position: absolute;
+      left: 120px;
+      top: 230px;
+    }
+    .s3-stamp {
+      position: absolute;
+      left: 490px;
+      top: 700px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 40px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      color: #2743d6;
+      border: 4px solid #2743d6;
+      border-radius: 8px;
+      padding: 14px 34px;
+      transform: rotate(-6deg);
+      opacity: 0;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s3" data-width="1920" data-height="1080">
+    <div id="s3-kicker-clip" class="clip" data-start="0.05" data-duration="4.55" data-track-index="1">
+      <p id="s3-kicker" class="s3-kicker">Webhook ledger · Claimed by event id</p>
+    </div>
+
+    <div id="s3-rows-clip" class="clip" data-start="0.2" data-duration="4.4" data-track-index="2">
+      <div id="s3-rows" class="s3-rows">
+        <div id="s3-row1" class="s3-row">
+          <span class="s3-evt">evt_2 · charge.paid</span>
+          <span class="s3-verdict">CLAIMED · FULFILLED</span>
+          <span class="s3-note">order marked paid, enrollment upserted, receipt queued</span>
+        </div>
+        <div id="s3-row2" class="s3-row">
+          <span class="s3-evt">evt_3 · charge.paid</span>
+          <span class="s3-verdict s3-verdict--dup">ALREADY CLAIMED</span>
+          <span class="s3-note">the replay is acknowledged — fulfilment never reruns</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="s3-stamp-clip" class="clip" data-start="2.6" data-duration="2" data-track-index="3">
+      <div id="s3-stamp" class="s3-stamp">ACKNOWLEDGED ONCE</div>
+    </div>
+
+    <!-- SFX -->
+    <audio id="s3-stamp" data-start="2.6" data-duration="0.12" data-track-index="8" data-volume="0.8" src="assets/sfx/stamp.ogg"></audio>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#s3-kicker", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.4, ease: "power3.out" }, 0.05);
+    tl.fromTo("#s3-row1", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.5, ease: "power4.out" }, 0.2);
+    tl.fromTo("#s3-row2", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.5, ease: "power4.out" }, 1.4);
+
+    // beat-locked: the acknowledge stamp
+    tl.fromTo(
+      "#s3-stamp",
+      { opacity: 0, scale: 1.7, rotate: 4 },
+      { opacity: 0.95, scale: 1, rotate: -6, duration: 0.32, ease: "power4.in" },
+      2.6
+    );
+    tl.to(["#s3-kicker-clip", "#s3-rows-clip", "#s3-stamp-clip"], { opacity: 0, duration: 0.3, ease: "power2.in" }, 4.25);
+    window.__timelines["s3"] = tl;
+  </script>
+</template>

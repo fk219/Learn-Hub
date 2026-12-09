@@ -1,0 +1,145 @@
+<template>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      background: #f1efe8;
+      font-family: "Inter", sans-serif;
+      color: #111318;
+      overflow: hidden;
+    }
+    .s2-kicker {
+      position: absolute;
+      top: 72px;
+      left: 120px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 28px;
+      letter-spacing: 0.28em;
+      text-transform: uppercase;
+      color: rgba(17, 19, 24, 0.55);
+    }
+    .s2-panel {
+      position: absolute;
+      left: 120px;
+      top: 200px;
+      width: 1000px;
+      background: #faf9f4;
+      border: 1px solid rgba(17, 19, 24, 0.16);
+      border-radius: 12px;
+      padding: 40px 46px;
+    }
+    .s2-module {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 20px;
+      letter-spacing: 0.2em;
+      color: #2743d6;
+      font-weight: 700;
+    }
+    .s2-row {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      border-top: 1px solid rgba(17, 19, 24, 0.12);
+      padding: 26px 0;
+      opacity: 0;
+    }
+    .s2-kind {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      padding: 6px 12px;
+      border-radius: 6px;
+      background: #e7e0d2;
+      color: #111318;
+      width: 120px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    .s2-title {
+      font-size: 27px;
+      color: #111318;
+    }
+    .s2-state {
+      margin-left: auto;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 21px;
+      font-weight: 700;
+    }
+    .s2-state--done { color: #3f7d1f; }
+    .s2-state--next { color: #2743d6; }
+    .s2-state--lock { color: rgba(17, 19, 24, 0.45); }
+    .s2-side {
+      position: absolute;
+      left: 1220px;
+      top: 260px;
+      width: 560px;
+      font-size: 26px;
+      color: rgba(17, 19, 24, 0.68);
+      line-height: 1.6;
+    }
+    .s2-side strong {
+      color: #111318;
+    }
+    .s2-side em {
+      font-style: normal;
+      font-weight: 700;
+      color: #2743d6;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s2" data-width="1920" data-height="1080">
+    <div id="s2-kicker-clip" class="clip" data-start="0.05" data-duration="4.75" data-track-index="1">
+      <p id="s2-kicker" class="s2-kicker">The route · Derived, not guessed</p>
+    </div>
+
+    <div id="s2-panel-clip" class="clip" data-start="0.15" data-duration="4.65" data-track-index="2">
+      <div id="s2-panel" class="s2-panel">
+        <span class="s2-module">MODULE 2 · LAYOUT</span>
+        <div id="s2-r1" class="s2-row" style="border-top: none">
+          <span class="s2-kind">LESSON</span>
+          <span class="s2-title">Grids that survive content</span>
+          <span class="s2-state s2-state--done">done</span>
+        </div>
+        <div id="s2-r2" class="s2-row">
+          <span class="s2-kind">LAB</span>
+          <span class="s2-title">Rebuild a magazine spread</span>
+          <span class="s2-state s2-state--done">done</span>
+        </div>
+        <div id="s2-r3" class="s2-row">
+          <span class="s2-kind">CRITIQUE</span>
+          <span class="s2-title">Line-height under pressure</span>
+          <span id="s2-next" class="s2-state s2-state--next">NEXT — open</span>
+        </div>
+        <div id="s2-r4" class="s2-row">
+          <span class="s2-kind">PROJECT</span>
+          <span class="s2-title">Ship a type specimen</span>
+          <span class="s2-state s2-state--lock">locked</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="s2-side-clip" class="clip" data-start="2.6" data-duration="2.2" data-track-index="3">
+      <p id="s2-side" class="s2-side"><strong>Each lesson names the work it enables.</strong> The next open lesson is <em>derived from what you finished</em> — account-scoped, not browser-scoped.</p>
+    </div>
+
+    <!-- SFX -->
+    <audio id="s2-t1" data-start="1.0" data-duration="0.06" data-track-index="8" data-volume="0.45" src="assets/sfx/tick-soft.ogg"></audio>
+    <audio id="s2-t2" data-start="1.55" data-duration="0.06" data-track-index="8" data-volume="0.45" src="assets/sfx/tick-soft.ogg"></audio>
+    <audio id="s2-t3" data-start="2.1" data-duration="0.06" data-track-index="8" data-volume="0.55" src="assets/sfx/tick-soft.ogg"></audio>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#s2-kicker", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.4, ease: "power3.out" }, 0.05);
+    tl.fromTo("#s2-panel", { opacity: 0, y: 34 }, { opacity: 1, y: 0, duration: 0.55, ease: "power4.out" }, 0.15);
+    tl.fromTo("#s2-r1", { opacity: 0, x: -36 }, { opacity: 1, x: 0, duration: 0.4, ease: "power3.out" }, 1.0);
+    tl.fromTo("#s2-r2", { opacity: 0, x: -36 }, { opacity: 1, x: 0, duration: 0.4, ease: "power3.out" }, 1.55);
+    tl.fromTo("#s2-r3", { opacity: 0, x: -36 }, { opacity: 1, x: 0, duration: 0.4, ease: "power3.out" }, 2.1);
+    tl.fromTo("#s2-r4", { opacity: 0, x: -36 }, { opacity: 1, x: 0, duration: 0.4, ease: "power3.out" }, 2.6);
+    tl.fromTo("#s2-side", { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 2.6);
+    tl.to(["#s2-kicker-clip", "#s2-panel-clip", "#s2-side-clip"], { opacity: 0, duration: 0.3, ease: "power2.in" }, 4.45);
+    window.__timelines["s2"] = tl;
+  </script>
+</template>
